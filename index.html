@@ -1,0 +1,1370 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Финальное испытание</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Share Tech Mono', monospace;
+            background-color: black;
+            color: white;
+            cursor: default;
+            touch-action: none; /* Prevent pull-to-refresh on mobile */
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #001111;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #005555;
+            border: 1px solid #00FFFF;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #008888;
+        }
+
+        /* Utilities */
+        .scrollbar-hide::-webkit-scrollbar {
+            display: none;
+        }
+
+        .scrollbar-hide {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Animations */
+        @keyframes pulse-glow {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .animate-pulse-custom {
+            animation: pulse-glow 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+
+        .fade-in {
+            animation: fadeIn 0.5s ease-out forwards;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Grid Background */
+        .bg-grid-pattern {
+            background-image: linear-gradient(rgba(0,255,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(0,255,255,0.03) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* Scanline */
+        .bg-scanline {
+            background-image: linear-gradient(transparent 50%, rgba(0,255,255,0.1) 50%);
+            background-size: 100% 4px;
+        }
+
+        /* Battle Specific */
+        #battle-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 40;
+            cursor: none; /* Hide default cursor during battle */
+        }
+    </style>
+</head>
+<body class="h-screen w-screen overflow-hidden bg-black relative">
+
+    <!-- Background Elements -->
+    <div class="absolute inset-0 bg-grid-pattern pointer-events-none z-0"></div>
+    <div class="absolute inset-0 bg-scanline pointer-events-none z-10 opacity-30"></div>
+    <div class="absolute inset-0 bg-gradient-to-b from-black via-transparent to-black pointer-events-none z-0"></div>
+
+    <!-- YouTube Player (Hidden visually but active) -->
+    <div id="player" class="absolute top-0 left-0 opacity-0 pointer-events-none w-1 h-1"></div>
+
+    <!-- Main Content Container -->
+    <div id="main-content" class="relative z-20 h-full flex flex-col overflow-y-auto scrollbar-hide">
+
+        <!-- Header -->
+        <header class="w-full p-4 md:p-6 bg-black/80 backdrop-blur-sm flex justify-between items-center sticky top-0 z-30">
+            <div class="flex items-center gap-4">
+                <!-- Logo removed -->
+            </div>
+        </header>
+
+        <!-- View: Start Screen -->
+        <div id="start-screen" class="absolute inset-0 z-50 bg-black flex flex-col items-center justify-center transition-opacity duration-1000">
+            <div class="text-[#00FFFF] text-4xl md:text-6xl font-bold mb-8 tracking-[0.5em] animate-pulse text-center">Работа системы налажена</div>
+            <button onclick="initializeSystem()" class="px-8 py-4 border-2 border-[#00FFFF] text-[#00FFFF] text-xl uppercase tracking-widest hover:bg-[#00FFFF] hover:text-black transition-all duration-300 shadow-[0_0_20px_rgba(0,255,255,0.3)] hover:shadow-[0_0_40px_rgba(0,255,255,0.6)]">
+                ЗАПУСТИТЬ
+            </button>
+        </div>
+
+        <!-- View: Intro (Empty, just waits) -->
+        <div id="view-intro" class="view-section h-full"></div>
+
+        <!-- View: Battle -->
+        <div id="view-battle" class="view-section hidden absolute inset-0 z-40">
+            <canvas id="battle-canvas"></canvas>
+            
+            <!-- Timer Display -->
+            <div id="battle-timer" class="absolute top-4 left-1/2 transform -translate-x-1/2 text-[#FF0000] text-4xl font-bold tracking-widest z-50 drop-shadow-[0_0_10px_rgba(255,0,0,0.8)]">
+                03:00
+            </div>
+
+            <!-- Parry Indicator -->
+            <div id="parry-hint" class="absolute bottom-4 left-1/2 transform -translate-x-1/2 text-[#00FFFF] text-sm font-bold tracking-widest z-50 opacity-50 pointer-events-none">
+                [ЛКМ / ТАП] ПАРИРОВАНИЕ
+            </div>
+
+            <!-- Countdown Overlay -->
+            <div id="countdown-overlay" class="hidden absolute inset-0 z-[60] flex items-center justify-center bg-black/80">
+                <div id="countdown-text" class="text-[#00FFFF] text-9xl font-bold animate-pulse">5</div>
+            </div>
+
+            <!-- Black Screen Overlay for Victory -->
+            <div id="black-screen" class="absolute inset-0 z-[45] bg-black opacity-0 pointer-events-none transition-opacity duration-2000"></div>
+
+            <!-- Question Modal -->
+            <div id="question-modal" class="absolute inset-0 z-50 flex items-center justify-center bg-black/90 hidden">
+                <div class="w-full max-w-2xl p-8 border-2 border-[#FF0000] bg-[#001111] relative shadow-[0_0_50px_rgba(255,0,0,0.5)]">
+                    <h3 class="text-[#FF0000] text-2xl mb-6 font-bold uppercase tracking-widest text-center">Система повреждена! Требуется восстановление</h3>
+                    <div id="question-timer" class="text-[#FF0000] text-4xl font-bold text-center mb-4">10</div>
+                    <p id="question-text" class="text-white text-xl mb-8 text-center"></p>
+                    <div id="answers-container" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <!-- Answers injected here -->
+                    </div>
+                    <div class="mt-6 text-center text-[#FF0000] text-sm uppercase tracking-widest">
+                        Ошибок: <span id="mistakes-count">0</span>/4
+                    </div>
+                </div>
+            </div>
+
+            <!-- Game Over Screen -->
+            <div id="game-over-screen" class="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black hidden">
+                <h1 id="game-over-title" class="text-[#FF0000] text-6xl font-bold mb-8 uppercase tracking-[0.5em] animate-pulse text-center">Битва проиграна</h1>
+                <p id="game-over-desc" class="text-white text-xl mb-8 text-center max-w-2xl"></p>
+                <button onclick="retryBattle()" class="px-12 py-6 border-2 border-[#FF0000] text-[#FF0000] text-2xl uppercase tracking-widest hover:bg-[#FF0000] hover:text-black transition-all duration-300 shadow-[0_0_30px_rgba(255,0,0,0.5)]">
+                    Повторить
+                </button>
+            </div>
+
+            <!-- Victory Options Screen -->
+            <div id="victory-options-container" class="hidden absolute inset-0 z-50 flex items-center justify-center bg-black/90">
+                <div class="w-full max-w-2xl p-8 border-2 border-[#00FFFF] bg-[#001111] shadow-[0_0_30px_rgba(0,255,255,0.3)] flex flex-col items-center">
+                    <h3 class="text-[#00FFFF] text-4xl mb-8 font-bold uppercase tracking-widest text-center animate-pulse">СИСТЕМА ВОССТАНОВЛЕНА</h3>
+                    
+                    <div class="w-full grid grid-cols-2 gap-8 mb-12 text-center">
+                        <div class="p-4 border border-[#005555] bg-black/50">
+                            <div class="text-[#00FFFF] text-sm uppercase tracking-widest mb-2">Попытка</div>
+                            <div id="stat-attempts" class="text-white text-4xl font-bold">1</div>
+                        </div>
+                        <div class="p-4 border border-[#005555] bg-black/50">
+                            <div class="text-[#00FFFF] text-sm uppercase tracking-widest mb-2">Ошибки</div>
+                            <div id="stat-mistakes" class="text-white text-4xl font-bold">0/4</div>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col md:flex-row gap-6 w-full">
+                        <button onclick="retryBattle()" class="flex-1 px-8 py-4 border-2 border-[#00FFFF] text-[#00FFFF] hover:bg-[#00FFFF] hover:text-black transition-all duration-300 uppercase font-bold tracking-wider">
+                            ПОВТОРИТЬ БИТВУ
+                        </button>
+                        <button onclick="openSheet()" class="flex-1 px-8 py-4 bg-[#002222] border-2 border-[#00FFFF] text-[#00FFFF] hover:bg-[#00FFFF] hover:text-black transition-all duration-300 uppercase font-bold tracking-wider shadow-[0_0_20px_rgba(0,255,255,0.2)]">
+                            ОТКРЫТЬ ТАБЛИЦУ
+                        </button>
+                    </div>
+                    
+                    <p class="mt-8 text-[#005555] text-xs text-center max-w-md">
+                        Нажмите "Открыть таблицу", чтобы внести свои результаты (ФИО, курс, группа, отзыв) вручную.
+                    </p>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Dialog Overlay -->
+    <div id="draedon-dialog" class="fixed left-0 w-full p-4 md:p-8 flex justify-center items-end z-50 pointer-events-none bottom-12 transition-all duration-700 transform translate-y-20 opacity-0">
+        <div class="pointer-events-auto w-full max-w-4xl bg-black/90 border-2 border-[#00FFFF] shadow-[0_0_20px_rgba(0,255,255,0.3)] rounded-lg overflow-hidden relative font-['Share_Tech_Mono']">
+            <!-- Header -->
+            <div class="h-8 bg-[#003333] border-b border-[#00FFFF] flex items-center px-4 justify-between">
+                <div class="flex gap-2">
+                    <div class="w-3 h-3 bg-[#00FFFF] rounded-full animate-pulse"></div>
+                    <div class="w-3 h-3 bg-[#008888] rounded-full"></div>
+                </div>
+                <span class="text-[#00FFFF] text-xs tracking-widest uppercase">Экзо-связь налажена</span>
+            </div>
+
+            <div class="p-6 md:p-8 flex flex-col md:flex-row gap-6 items-center md:items-start">
+                <!-- Portrait -->
+                <div class="w-24 h-24 md:w-32 md:h-32 border border-[#00FFFF] bg-[#001111] flex-shrink-0 relative overflow-hidden group">
+                    <div class="absolute inset-0 bg-[url('https://avatars.mds.yandex.net/i?id=441e0291f3479ece81ff56cebf892722_l-4877016-images-thumbs&n=13')] bg-center bg-cover bg-no-repeat opacity-80 group-hover:opacity-100 transition-opacity"></div>
+                    <div class="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent"></div>
+                    <div class="bg-scanline absolute inset-0 pointer-events-none"></div>
+                </div>
+
+                <div class="flex-1 w-full">
+                    <div class="min-h-[80px] mb-6">
+                        <p id="dialog-text" class="text-[#00FFFF] text-lg md:text-xl leading-relaxed drop-shadow-[0_0_5px_rgba(0,255,255,0.5)]"></p>
+                    </div>
+
+                    <div id="dialog-buttons" class="flex flex-wrap gap-4 opacity-0 transition-opacity duration-500 justify-end">
+                        <!-- Buttons injected via JS -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+        // --- Global State ---
+        let currentView = 'intro';
+        let dialogStep = 0;
+        let victoryStep = 0;
+        let typingInterval;
+        let dialogCloseTimeout;
+        let shouldPlayMusic = false;
+        let attempts = 1; // Track attempts
+
+        // --- Initialization ---
+        window.onload = function () {
+            preloadImages();
+        };
+
+        function initializeSystem() {
+            const startScreen = document.getElementById('start-screen');
+            startScreen.classList.add('opacity-0', 'pointer-events-none');
+
+            // Set flag to play music when ready
+            shouldPlayMusic = true;
+
+            if (player && typeof player.playVideo === 'function') {
+                player.playVideo();
+                player.setVolume(50);
+            }
+
+            dialogStep = 0;
+            setTimeout(() => {
+                updateIntroDialog();
+            }, 2000);
+        }
+
+        function updateIntroDialog() {
+            if (dialogStep === 0) {
+                showDialog("Приветствую Вас на данном сайте.", true);
+            } else if (dialogStep === 1) {
+                showDialog("Данный сайт представляет собой проверку всех Ваших знаний по WEB-дизайну, в игровой форме.", true);
+            } else if (dialogStep === 2) {
+                showDialog("В данной битве, вы уклоняетесь от атак с помощью мыши, не забывайте нажимать ЛКМ для временной неуязвимости в экстренной ситуации.", true);
+            } else if (dialogStep === 3) {
+                showDialog("Ну что-ж, приступим.", false, 2000, initiateExoBattle);
+            }
+        }
+
+        function nextDialog() {
+            dialogStep++;
+            updateIntroDialog();
+        }
+
+        // --- Navigation ---
+        function setView(viewId) {
+            // Hide all views
+            document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
+
+            // Show target view
+            const target = document.getElementById(`view-${viewId}`);
+            if (target) {
+                target.classList.remove('hidden');
+                target.classList.add('fade-in');
+            }
+
+            currentView = viewId;
+        }
+
+        function changeMusic(videoId) {
+            if (player && player.loadVideoById) {
+                player.loadVideoById({
+                    videoId: videoId,
+                    startSeconds: 0
+                });
+                player.setLoop(true);
+            }
+        }
+
+        function stopMusic() {
+            if (player && typeof player.stopVideo === 'function') {
+                player.stopVideo();
+            }
+        }
+
+        function initiateExoBattle() {
+            hideDialog();
+            startBattle();
+        }
+
+        // --- Battle Logic ---
+        let battleActive = false;
+        let battlePaused = false;
+        let mistakes = 0;
+        let canvas, ctx;
+        let playerObj = { x: 0, y: 0, size: 10, isParrying: false, parryTimer: 0, parryCooldown: 0, isInvulnerable: false };
+        let projectiles = [];
+        let bosses = [];
+        let animationFrameId;
+        let mouseX = 0, mouseY = 0;
+        let battleTimeLeft = 180; // 3 minutes in seconds
+        let lastTime = 0;
+        let isRage = false;
+
+        const bossImages = {
+            ares: new Image(),
+            artemis: new Image(),
+            apollo: new Image(),
+            thanatos: new Image()
+        };
+
+        function preloadImages() {
+            bossImages.ares.src = 'https://preview.redd.it/xf-09-ares-made-with-blockbench-v0-5r3o9b09cweb1.png?width=1071&format=png&auto=webp&s=6ffe293c36e269c15b1d4b380f2cdd6deaf89124';
+            bossImages.artemis.src = 'https://calamitymod.wiki.gg/images/XS-01_Artemis.png';
+            bossImages.apollo.src = 'https://calamitymod.wiki.gg/images/XS-03_Apollo.png';
+            bossImages.thanatos.src = 'https://infernummod.wiki.gg/images/ThanatosFull.gif?b56d04';
+        }
+
+        const questions = [
+            { q: "Какой тег используется для самого крупного заголовка?", a: ["<h1>", "<head>", "<h6>", "<header>"], correct: 0 },
+            { q: "Как выбрать элемент с id 'demo' в CSS?", a: [".demo", "#demo", "demo", "*demo"], correct: 1 },
+            { q: "Какой оператор присваивания в JS?", a: ["==", "===", "=", ":"], correct: 2 },
+            { q: "Как объявить переменную в современном JS?", a: ["var", "variable", "let", "dim"], correct: 2 },
+            { q: "Какой тег создает перенос строки?", a: ["<lb>", "<break>", "<br>", "<newline>"], correct: 2 },
+            { q: "Какое свойство меняет цвет фона?", a: ["color", "bgcolor", "background-color", "background"], correct: 2 },
+            { q: "Как вывести сообщение в alert?", a: ["msg('Hi')", "alert('Hi')", "alertBox('Hi')", "msgBox('Hi')"], correct: 1 },
+            { q: "Какой тег делает текст курсивным?", a: ["<i>", "<em>", "<italic>", "Оба <i> и <em>"], correct: 3 },
+            { q: "Как сделать текст заглавными буквами в CSS?", a: ["text-style: bold", "text-transform: uppercase", "font-weight: bold", "text-decoration: none"], correct: 1 },
+            { q: "Как написать условие IF в JS?", a: ["if i = 5", "if (i == 5)", "if i == 5 then", "if i = 5 then"], correct: 1 },
+            { q: "Какой метод преобразует строку в JSON?", a: ["JSON.parse()", "JSON.stringify()", "JSON.toObj()", "JSON.from()"], correct: 0 },
+            { q: "Что вернет typeof null?", a: ["'null'", "'undefined'", "'object'", "'number'"], correct: 2 },
+            { q: "Какой селектор выбирает все элементы <p> внутри <div>?", a: ["div + p", "div > p", "div p", "div ~ p"], correct: 2 },
+            { q: "Какое свойство CSS делает элемент невидимым, но оставляет место?", a: ["display: none", "visibility: hidden", "opacity: 0", "z-index: -1"], correct: 1 },
+            { q: "Как остановить всплытие события?", a: ["e.preventDefault()", "e.stopPropagation()", "e.stop()", "e.cancel()"], correct: 1 },
+            { q: "Какой метод добавляет элемент в конец массива?", a: ["push()", "pop()", "shift()", "unshift()"], correct: 0 },
+            { q: "Что такое NaN?", a: ["Not a Null", "Not a Number", "No a Name", "New and Null"], correct: 1 },
+            { q: "Какой оператор сравнивает и значение, и тип?", a: ["==", "===", "=", "!="], correct: 1 },
+            { q: "Как получить данные из localStorage?", a: ["getItem()", "setItem()", "getData()", "read()"], correct: 0 },
+            { q: "Какое свойство меняет порядок элементов в Flexbox?", a: ["align-items", "justify-content", "order", "flex-direction"], correct: 2 },
+            { q: "Какой тег используется для создания списка с маркерами?", a: ["<ol>", "<ul>", "<li>", "<dl>"], correct: 1 },
+            { q: "Как создать функцию в JS?", a: ["function myFunction()", "def myFunction()", "func myFunction()", "create myFunction()"], correct: 0 },
+            { q: "Какой метод удаляет последний элемент массива?", a: ["pop()", "push()", "shift()", "delete()"], correct: 0 },
+            { q: "Как подключить внешний скрипт?", a: ["<script href='xx.js'>", "<script src='xx.js'>", "<script name='xx.js'>", "<link src='xx.js'>"], correct: 1 },
+            { q: "Что делает z-index?", a: ["Меняет прозрачность", "Меняет порядок наложения", "Меняет масштаб", "Меняет позицию"], correct: 1 },
+            { q: "Что такое Promise?", a: ["Объект для асинхронных операций", "Функция обратного вызова", "Тип данных", "Событие браузера"], correct: 0 },
+            { q: "Для чего используется async/await?", a: ["Для создания циклов", "Для работы с Promise", "Для стилизации", "Для работы с DOM"], correct: 1 },
+            { q: "Что такое Box Model?", a: ["Модель событий", "Модель отступов и границ", "Модель объектов", "Модель флексбокса"], correct: 1 },
+            { q: "Какой тег является семантическим?", a: ["<div>", "<span>", "<article>", "<b>"], correct: 2 },
+            { q: "Для чего нужен meta viewport?", a: ["Для SEO", "Для адаптивности", "Для стилей", "Для скриптов"], correct: 1 },
+            { q: "Что такое Flexbox?", a: ["Модель макета", "Язык программирования", "База данных", "Текстовый редактор"], correct: 0 },
+            { q: "Какое свойство выравнивает элементы по главной оси в Flexbox?", a: ["align-items", "justify-content", "flex-wrap", "align-content"], correct: 1 },
+            { q: "Какой тег используется для навигации?", a: ["<nav>", "<section>", "<article>", "<aside>"], correct: 0 },
+            { q: "Что такое Grid Layout?", a: ["Двумерная система сеток", "Одномерная система", "Фреймворк JS", "Библиотека иконок"], correct: 0 },
+            { q: "Какое свойство задает отступы между ячейками Grid?", a: ["grid-gap", "margin", "padding", "border-spacing"], correct: 0 },
+            { q: "Какой тег обозначает 'подвал' сайта?", a: ["<footer>", "<bottom>", "<end>", "<base>"], correct: 0 },
+            { q: "Что делает 'display: none'?", a: ["Скрывает элемент", "Делает прозрачным", "Удаляет из DOM", "Сворачивает"], correct: 0 },
+            { q: "Какой атрибут обязателен для <img>?", a: ["src", "href", "link", "url"], correct: 0 },
+            { q: "Что такое 'semantic HTML'?", a: ["Использование тегов по смыслу", "Использование только div", "Написание кода без ошибок", "Сжатие HTML"], correct: 0 },
+            { q: "Какое свойство меняет размер шрифта?", a: ["font-size", "text-size", "font-style", "text-style"], correct: 0 },
+            { q: "Что такое DOM?", a: ["Document Object Model", "Data Object Model", "Document Oriented Model", "Digital Object Model"], correct: 0 },
+            { q: "Какой метод используется для добавления обработчика событий?", a: ["addEventListener", "attachEvent", "on", "bind"], correct: 0 },
+            { q: "Что такое 'closure' в JS?", a: ["Замыкание", "Закрытие", "Класс", "Объект"], correct: 0 },
+            { q: "Какой оператор используется для проверки типа?", a: ["typeof", "instanceof", "type", "check"], correct: 0 },
+            { q: "Что такое 'hoisting'?" , a: ["Поднятие переменных", "Сжатие кода", "Удаление переменных", "Типизация"], correct: 0 },
+            { q: "Какой метод преобразует JSON в объект?", a: ["JSON.parse()", "JSON.stringify()", "JSON.toObj()", "JSON.decode()"], correct: 0 },
+            { q: "Что такое 'callback'?", a: ["Функция обратного вызова", "Переменная", "Объект", "Массив"], correct: 0 },
+            { q: "Какой тег используется для создания формы?", a: ["<form>", "<input>", "<button>", "<field>"], correct: 0 },
+            { q: "Какой атрибут делает поле обязательным?", a: ["required", "mandatory", "validate", "need"], correct: 0 },
+            { q: "Что такое 'media query' в CSS?", a: ["Адаптивность под устройства", "Запрос к базе данных", "Анимация", "Шрифт"], correct: 0 }
+        ];
+
+        function startBattle() {
+            setView('battle');
+            changeMusic('GPDJQg7hZ30');
+
+            canvas = document.getElementById('battle-canvas');
+            ctx = canvas.getContext('2d');
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+            window.addEventListener('mousemove', updateMousePos);
+            window.addEventListener('mousedown', handleParry);
+            
+            // Mobile Controls
+            canvas.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                const touch = e.touches[0];
+                playerObj.x = touch.clientX;
+                playerObj.y = touch.clientY;
+            }, { passive: false });
+
+            canvas.addEventListener('touchstart', (e) => {
+                handleParry({ button: 0 });
+                const touch = e.touches[0];
+                playerObj.x = touch.clientX;
+                playerObj.y = touch.clientY;
+            }, { passive: false });
+
+            // Start Countdown
+            startBattleSequence();
+        }
+
+        function startBattleSequence() {
+            const countdownOverlay = document.getElementById('countdown-overlay');
+            const countdownText = document.getElementById('countdown-text');
+            countdownOverlay.classList.remove('hidden');
+            
+            let count = 5;
+            countdownText.textContent = count;
+            
+            const interval = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    countdownText.textContent = count;
+                } else {
+                    clearInterval(interval);
+                    countdownText.textContent = "НАЧАЛИ!";
+                    setTimeout(() => {
+                        countdownOverlay.classList.add('hidden');
+                        initBattleState();
+                    }, 1000);
+                }
+            }, 1000);
+        }
+
+        let isExoOverload = false;
+
+        function initBattleState() {
+            battleActive = true;
+            battlePaused = false;
+            isExoOverload = false;
+            isRage = false;
+            mistakes = 0;
+            projectiles = [];
+            battleTimeLeft = 180; // 3 minutes
+            lastTime = performance.now();
+            playerObj.isParrying = false;
+            playerObj.parryTimer = 0;
+            playerObj.parryCooldown = 0;
+            playerObj.isInvulnerable = false;
+
+            // Initialize Bosses
+            bosses = [
+                { 
+                    type: 'ares', 
+                    x: window.innerWidth / 2, 
+                    y: 100, 
+                    width: 360, 
+                    height: 270, 
+                    angle: 0,
+                    lastShot: 0,
+                    fireRate: 2500,
+                    state: 'normal',
+                    specialTimer: 0,
+                    laserAngle: 0
+                },
+                { 
+                    type: 'artemis', 
+                    x: 100, 
+                    y: window.innerHeight / 2, 
+                    width: 100, 
+                    height: 100, 
+                    angle: 0,
+                    lastShot: 0,
+                    fireRate: 1000,
+                    state: 'follow',
+                    stateTimer: 0,
+                    dashTarget: {vx: 0, vy: 0},
+                    orbitAngle: 0
+                },
+                { 
+                    type: 'apollo', 
+                    x: window.innerWidth - 100, 
+                    y: window.innerHeight / 2, 
+                    width: 100, 
+                    height: 100, 
+                    angle: 0,
+                    lastShot: 0,
+                    fireRate: 1000,
+                    state: 'follow',
+                    stateTimer: 0,
+                    dashTarget: {vx: 0, vy: 0},
+                    spinAngle: 0
+                },
+                {
+                    type: 'thanatos',
+                    x: -500,
+                    y: -500,
+                    width: 120,
+                    height: 120,
+                    state: 'idle', // idle, warning, dash
+                    timer: 0,
+                    dashVector: {x:0, y:0},
+                    warningLine: null
+                }
+            ];
+
+            loop(performance.now());
+        }
+
+        function resizeCanvas() {
+            if (canvas) {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+            }
+        }
+
+        function updateMousePos(e) {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            playerObj.x = mouseX;
+            playerObj.y = mouseY;
+        }
+
+        function handleParry(e) {
+            if (e.button === 0 && battleActive && !battlePaused && playerObj.parryCooldown <= 0) {
+                playerObj.isParrying = true;
+                playerObj.parryTimer = 0.3; // 300ms active
+                playerObj.parryCooldown = 1.0; // 1s cooldown
+            }
+        }
+
+        function loop(timestamp) {
+            if (!battleActive) return;
+            
+            const dt = timestamp - lastTime;
+            lastTime = timestamp;
+
+            if (!battlePaused) {
+                update(dt, timestamp);
+                draw(timestamp);
+            }
+            animationFrameId = requestAnimationFrame(loop);
+        }
+
+        // Helper for time-based lerp
+        function lerp(start, end, factor) {
+            return start + (end - start) * factor;
+        }
+
+        function update(dt, time) {
+            // Update Timer
+            battleTimeLeft -= dt / 1000;
+            if (battleTimeLeft <= 0) {
+                victory();
+                return;
+            }
+            document.getElementById('battle-timer').textContent = formatTime(battleTimeLeft);
+
+            // Rage Mode Check
+            if (battleTimeLeft <= 60 && !isRage) {
+                isRage = true;
+            }
+            
+            // Progressive Difficulty: Increase speed by up to 50% over 3 minutes
+            const elapsedTime = 180 - battleTimeLeft;
+            const progressiveMult = 1 + (elapsedTime * 0.003); // 0s -> 1.0, 180s -> 1.54
+            
+            const rageMult = isRage ? 1.5 : 1.0;
+            
+            // Multipliers for Ares/Thanatos (Rage + Progressive)
+            const standardSpeedMult = progressiveMult * rageMult;
+            const standardFireRateMult = (1 / progressiveMult) * (isRage ? 0.7 : 1.0);
+
+            // Multipliers for Artemis/Apollo (Progressive ONLY, no Rage)
+            const safeSpeedMult = progressiveMult;
+            const safeFireRateMult = (1 / progressiveMult);
+
+            // Update Parry
+            if (playerObj.isParrying) {
+                playerObj.parryTimer -= dt / 1000;
+                if (playerObj.parryTimer <= 0) {
+                    playerObj.isParrying = false;
+                }
+            }
+            if (playerObj.parryCooldown > 0) {
+                playerObj.parryCooldown -= dt / 1000;
+            }
+
+            // Update Bosses
+            bosses.forEach(boss => {
+                // Time-based movement factor
+                const moveFactor = 1 - Math.exp(-3.0 * (dt / 1000));
+
+                if (boss.type === 'ares') {
+                    if (boss.state === 'normal') {
+                        // Ares: Top center, sways left/right
+                        const targetX = (canvas.width / 2) + Math.sin(time / 1000) * 200;
+                        const targetY = 100 + Math.sin(time / 500) * 20;
+                        boss.x = lerp(boss.x, targetX, moveFactor);
+                        boss.y = lerp(boss.y, targetY, moveFactor);
+                        
+                        boss.specialTimer += dt;
+                        if (boss.specialTimer > 15000) {
+                            boss.state = 'exo_enter';
+                            boss.specialTimer = 0;
+                        }
+
+                        // Shoot downwards
+                        if (time - boss.lastShot > boss.fireRate * standardFireRateMult) {
+                            const hands = [
+                                { x: -140, y: 30, color: '#FF0000', type: 'laser', vy: 10 * standardSpeedMult, size: 4 },
+                                { x: -70, y: 60, color: '#00FFFF', type: 'plasma', vy: 6 * standardSpeedMult, size: 8 },
+                                { x: 70, y: 60, color: '#00FF00', type: 'plasma', vy: 6 * standardSpeedMult, size: 8 },
+                                { x: 140, y: 30, color: '#FFFF00', type: 'laser', vy: 10 * standardSpeedMult, size: 4 }
+                            ];
+
+                            hands.forEach(hand => {
+                                projectiles.push({
+                                    x: boss.x + hand.x,
+                                    y: boss.y + hand.y,
+                                    vx: (Math.random() - 0.5) * 1,
+                                    vy: hand.vy,
+                                    color: hand.color,
+                                    size: hand.size,
+                                    type: hand.type
+                                });
+                            });
+                            boss.lastShot = time;
+                        }
+                    } else if (boss.state === 'exo_enter') {
+                        isExoOverload = true;
+                        const targetX = canvas.width / 2;
+                        const targetY = canvas.height / 2;
+                        boss.x = lerp(boss.x, targetX, moveFactor);
+                        boss.y = lerp(boss.y, targetY, moveFactor);
+                        if (Math.abs(boss.x - targetX) < 5 && Math.abs(boss.y - targetY) < 5) {
+                            boss.state = 'exo_charge'; // New warning state
+                            boss.specialTimer = 0;
+                        }
+                    } else if (boss.state === 'exo_charge') {
+                        boss.specialTimer += dt;
+                        boss.laserAngle += dt * 0.0005 * standardSpeedMult;
+                        if (boss.specialTimer > 800) { // Reduced warning to 0.8s
+                            boss.state = 'exo_active';
+                            boss.specialTimer = 0;
+                        }
+                    } else if (boss.state === 'exo_active') {
+                        boss.specialTimer += dt;
+                        boss.laserAngle += dt * 0.0005 * standardSpeedMult;
+                        if (boss.specialTimer > 8000) {
+                            boss.state = 'exo_exit';
+                        }
+                    } else if (boss.state === 'exo_exit') {
+                        isExoOverload = false;
+                        const targetX = canvas.width / 2;
+                        const targetY = 100;
+                        boss.x = lerp(boss.x, targetX, moveFactor);
+                        boss.y = lerp(boss.y, targetY, moveFactor);
+                        if (Math.abs(boss.y - targetY) < 5) {
+                            boss.state = 'normal';
+                            boss.specialTimer = 0;
+                        }
+                    }
+                } else if (boss.type === 'artemis') {
+                    if (!boss.state) boss.state = 'follow';
+
+                    if (isExoOverload) {
+                        const targetX = 150;
+                        const targetY = 150;
+                        boss.x = lerp(boss.x, targetX, moveFactor);
+                        boss.y = lerp(boss.y, targetY, moveFactor);
+                        
+                        if (time - boss.lastShot > 2000 * safeFireRateMult) {
+                            const angle = Math.atan2(playerObj.y - boss.y, playerObj.x - boss.x);
+                            projectiles.push({
+                                x: boss.x, y: boss.y,
+                                vx: Math.cos(angle) * 7 * safeSpeedMult, vy: Math.sin(angle) * 7 * safeSpeedMult,
+                                color: '#FFA500', size: 5, type: 'plasma'
+                            });
+                            boss.lastShot = time;
+                        }
+                    } else if (boss.state === 'follow') {
+                        if (boss.orbitAngle === undefined) boss.orbitAngle = 0;
+                        boss.orbitAngle += dt * 0.002 * safeSpeedMult;
+                        const orbitRadius = 350;
+                        const targetX = playerObj.x + Math.cos(boss.orbitAngle) * orbitRadius;
+                        const targetY = playerObj.y + Math.sin(boss.orbitAngle) * orbitRadius;
+                        
+                        boss.x = lerp(boss.x, targetX, moveFactor);
+                        boss.y = lerp(boss.y, targetY, moveFactor);
+
+                        if (Math.random() < 0.01) {
+                            boss.state = 'charge';
+                            boss.stateTimer = 1000;
+                        }
+
+                        if (time - boss.lastShot > boss.fireRate * safeFireRateMult) {
+                            const angle = Math.atan2(playerObj.y - boss.y, playerObj.x - boss.x);
+                            projectiles.push({
+                                x: boss.x,
+                                y: boss.y,
+                                vx: Math.cos(angle) * 9 * safeSpeedMult,
+                                vy: Math.sin(angle) * 9 * safeSpeedMult,
+                                color: '#FFA500',
+                                size: 5,
+                                type: 'plasma'
+                            });
+                            boss.lastShot = time;
+                        }
+                    } else if (boss.state === 'charge') {
+                        boss.stateTimer -= dt;
+                        boss.x += (Math.random() - 0.5) * 5;
+                        boss.y += (Math.random() - 0.5) * 5;
+
+                        if (boss.stateTimer <= 0) {
+                            boss.state = 'dash';
+                            boss.stateTimer = 500;
+                            const angle = Math.atan2(playerObj.y - boss.y, playerObj.x - boss.x);
+                            boss.dashTarget = {
+                                vx: Math.cos(angle) * 18 * safeSpeedMult,
+                                vy: Math.sin(angle) * 18 * safeSpeedMult
+                            };
+                        }
+                    } else if (boss.state === 'dash') {
+                        boss.stateTimer -= dt;
+                        boss.x += boss.dashTarget.vx * (dt / 16.6); // Normalize to frame
+                        boss.y += boss.dashTarget.vy * (dt / 16.6);
+
+                        const margin = boss.width / 2;
+                        if (boss.x < margin || boss.x > canvas.width - margin) {
+                            boss.dashTarget.vx *= -1;
+                            boss.x = Math.max(margin, Math.min(canvas.width - margin, boss.x));
+                        }
+                        if (boss.y < margin || boss.y > canvas.height - margin) {
+                            boss.dashTarget.vy *= -1;
+                            boss.y = Math.max(margin, Math.min(canvas.height - margin, boss.y));
+                        }
+
+                        const dx = boss.x - playerObj.x;
+                        const dy = boss.y - playerObj.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        if (dist < boss.width/2 + playerObj.size) {
+                            handleHit();
+                        }
+
+                        if (boss.stateTimer <= 0) {
+                            boss.state = 'follow';
+                        }
+                    }
+
+                } else if (boss.type === 'apollo') {
+                    if (!boss.state) boss.state = 'follow';
+
+                    if (isExoOverload) {
+                        const targetX = canvas.width - 150;
+                        const targetY = 150;
+                        boss.x = lerp(boss.x, targetX, moveFactor);
+                        boss.y = lerp(boss.y, targetY, moveFactor);
+                        
+                        if (time - boss.lastShot > 2000 * safeFireRateMult) {
+                            const angle = Math.atan2(playerObj.y - boss.y, playerObj.x - boss.x);
+                            projectiles.push({
+                                x: boss.x, y: boss.y,
+                                vx: Math.cos(angle) * 7 * safeSpeedMult, vy: Math.sin(angle) * 7 * safeSpeedMult,
+                                color: '#00FF00', size: 5, type: 'plasma'
+                            });
+                            boss.lastShot = time;
+                        }
+                    } else if (boss.state === 'follow') {
+                        const dx = playerObj.x - boss.x;
+                        const dy = playerObj.y - boss.y;
+                        boss.x += dx * 0.025 * (dt / 16.6); // Time-based
+                        boss.y += dy * 0.025 * (dt / 16.6);
+
+                        if (Math.random() < 0.01) {
+                            if (Math.random() < 0.5) {
+                                boss.state = 'charge';
+                                boss.stateTimer = 1000;
+                            } else {
+                                boss.state = 'charge_spin';
+                                boss.stateTimer = 1000;
+                            }
+                        }
+
+                        if (time - boss.lastShot > boss.fireRate * safeFireRateMult) {
+                            const angle = Math.atan2(playerObj.y - boss.y, playerObj.x - boss.x);
+                            projectiles.push({
+                                x: boss.x,
+                                y: boss.y,
+                                vx: Math.cos(angle) * 9 * safeSpeedMult,
+                                vy: Math.sin(angle) * 9 * safeSpeedMult,
+                                color: '#00FF00',
+                                size: 5,
+                                type: 'plasma'
+                            });
+                            boss.lastShot = time;
+                        }
+                    } else if (boss.state === 'charge') {
+                        boss.stateTimer -= dt;
+                        boss.x += (Math.random() - 0.5) * 5;
+                        boss.y += (Math.random() - 0.5) * 5;
+
+                        if (boss.stateTimer <= 0) {
+                            boss.state = 'dash';
+                            boss.stateTimer = 500;
+                            const angle = Math.atan2(playerObj.y - boss.y, playerObj.x - boss.x);
+                            boss.dashTarget = {
+                                vx: Math.cos(angle) * 18 * safeSpeedMult,
+                                vy: Math.sin(angle) * 18 * safeSpeedMult
+                            };
+                        }
+                    } else if (boss.state === 'dash') {
+                        boss.stateTimer -= dt;
+                        boss.x += boss.dashTarget.vx * (dt / 16.6);
+                        boss.y += boss.dashTarget.vy * (dt / 16.6);
+
+                        const margin = boss.width / 2;
+                        if (boss.x < margin || boss.x > canvas.width - margin) {
+                            boss.dashTarget.vx *= -1;
+                            boss.x = Math.max(margin, Math.min(canvas.width - margin, boss.x));
+                        }
+                        if (boss.y < margin || boss.y > canvas.height - margin) {
+                            boss.dashTarget.vy *= -1;
+                            boss.y = Math.max(margin, Math.min(canvas.height - margin, boss.y));
+                        }
+
+                        const dx = boss.x - playerObj.x;
+                        const dy = boss.y - playerObj.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        if (dist < boss.width/2 + playerObj.size) {
+                            handleHit();
+                        }
+
+                        if (boss.stateTimer <= 0) {
+                            boss.state = 'follow';
+                        }
+                    } else if (boss.state === 'charge_spin') {
+                        boss.stateTimer -= dt;
+                        boss.x += (Math.random() - 0.5) * 5;
+                        boss.y += (Math.random() - 0.5) * 5;
+                        if (boss.stateTimer <= 0) {
+                            boss.state = 'spin';
+                            boss.stateTimer = 3000;
+                        }
+                    } else if (boss.state === 'spin') {
+                        boss.stateTimer -= dt;
+                        boss.angle += 0.3 * safeSpeedMult;
+
+                        if (time - boss.lastShot > 100 * safeFireRateMult) {
+                            for(let i=0; i<4; i++) {
+                                const a = boss.angle + (i * (Math.PI/2));
+                                projectiles.push({
+                                    x: boss.x, y: boss.y,
+                                    vx: Math.cos(a) * 6 * safeSpeedMult, vy: Math.sin(a) * 6 * safeSpeedMult,
+                                    color: '#00FF00', size: 6, type: 'plasma'
+                                });
+                            }
+                            boss.lastShot = time;
+                        }
+
+                        if (boss.stateTimer <= 0) boss.state = 'follow';
+                    }
+
+                } else if (boss.type === 'thanatos') {
+                    if (isExoOverload) {
+                        boss.state = 'idle';
+                        boss.x = lerp(boss.x, -500, moveFactor);
+                        return;
+                    }
+                    
+                    if (boss.state === 'idle') {
+                        boss.x = -500;
+                        boss.timer += dt;
+                        if (boss.timer > 3000 * standardFireRateMult) {
+                            boss.state = 'warning';
+                            boss.timer = 0;
+                            
+                            const angle = Math.random() * Math.PI * 2;
+                            const dist = Math.max(canvas.width, canvas.height) * 1.5;
+                            const startX = playerObj.x - Math.cos(angle) * dist;
+                            const startY = playerObj.y - Math.sin(angle) * dist;
+                            const endX = playerObj.x + Math.cos(angle) * dist;
+                            const endY = playerObj.y + Math.sin(angle) * dist;
+                            
+                            boss.warningLine = { x1: startX, y1: startY, x2: endX, y2: endY, alpha: 0 };
+                            boss.dashVector = { 
+                                vx: Math.cos(angle) * 25 * standardSpeedMult,
+                                vy: Math.sin(angle) * 25 * standardSpeedMult,
+                                startX: startX,
+                                startY: startY
+                            };
+                        }
+                    } else if (boss.state === 'warning') {
+                        boss.timer += dt;
+                        boss.warningLine.alpha = (Math.sin(boss.timer / 100) + 1) / 2;
+                        
+                        if (boss.timer > 1500) {
+                            boss.state = 'dashing';
+                            boss.timer = 0;
+                            boss.x = boss.dashVector.startX;
+                            boss.y = boss.dashVector.startY;
+                        }
+                    } else if (boss.state === 'dashing') {
+                        boss.x += boss.dashVector.vx * (dt / 16.6);
+                        boss.y += boss.dashVector.vy * (dt / 16.6);
+                        
+                        const margin = Math.max(canvas.width, canvas.height) * 2;
+                        if (boss.x < -margin || boss.x > canvas.width + margin || 
+                            boss.y < -margin || boss.y > canvas.height + margin) {
+                            boss.state = 'idle';
+                            boss.timer = 0;
+                        }
+                        
+                        const dx = boss.x - playerObj.x;
+                        const dy = boss.y - playerObj.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        if (dist < boss.width/2 + playerObj.size) {
+                            handleHit();
+                        }
+                    }
+                }
+            });
+
+            // Update Projectiles
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                let p = projectiles[i];
+                p.x += p.vx * (dt / 16.6);
+                p.y += p.vy * (dt / 16.6);
+
+                if (p.y > canvas.height || p.y < 0 || p.x < 0 || p.x > canvas.width) {
+                    projectiles.splice(i, 1);
+                    continue;
+                }
+
+                const dx = p.x - playerObj.x;
+                const dy = p.y - playerObj.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+
+                if (dist < playerObj.size + p.size) {
+                    handleHit();
+                    projectiles.splice(i, 1);
+                }
+            }
+        }
+
+        function draw(time) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Thanatos Warning Line
+            const thanatos = bosses.find(b => b.type === 'thanatos');
+            if (thanatos && thanatos.state === 'warning' && thanatos.warningLine) {
+                ctx.beginPath();
+                ctx.moveTo(thanatos.warningLine.x1, thanatos.warningLine.y1);
+                ctx.lineTo(thanatos.warningLine.x2, thanatos.warningLine.y2);
+                ctx.strokeStyle = `rgba(255, 0, 0, ${thanatos.warningLine.alpha})`;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+
+            // Draw Exo Overload Laser & Warning
+            if (isExoOverload) {
+                const ares = bosses.find(b => b.type === 'ares');
+                if (ares) {
+                    if (ares.state === 'exo_charge') {
+                        // Draw Warning Lines
+                        ctx.save();
+                        ctx.translate(ares.x, ares.y);
+                        ctx.rotate(ares.laserAngle);
+                        
+                        const alpha = (Math.sin(time / 50) + 1) / 2; // Fast blink
+                        
+                        for (let i = 0; i < 6; i++) {
+                            ctx.rotate(Math.PI / 3);
+                            ctx.beginPath();
+                            ctx.setLineDash([20, 20]);
+                            ctx.moveTo(0, 0);
+                            ctx.lineTo(0, 2000);
+                            ctx.lineWidth = 2;
+                            ctx.strokeStyle = `rgba(255, 0, 0, ${alpha})`;
+                            ctx.stroke();
+                        }
+                        ctx.restore();
+                    } else if (ares.state === 'exo_active') {
+                        ctx.save();
+                        ctx.translate(ares.x, ares.y);
+                        ctx.rotate(ares.laserAngle);
+                        
+                        for (let i = 0; i < 6; i++) {
+                            ctx.rotate(Math.PI / 3);
+                            // Draw Laser
+                            ctx.beginPath();
+                            ctx.moveTo(0, 0);
+                            ctx.lineTo(0, 2000);
+                            ctx.lineWidth = 20;
+                            ctx.strokeStyle = 'rgba(255, 0, 0, 0.5)';
+                            ctx.stroke();
+                            
+                            ctx.beginPath();
+                            ctx.moveTo(0, 0);
+                            ctx.lineTo(0, 2000);
+                            ctx.lineWidth = 5;
+                            ctx.strokeStyle = '#FFFFFF';
+                            ctx.stroke();
+                        }
+                        ctx.restore();
+                        
+                        // Collision Logic
+                        for (let i = 0; i < 6; i++) {
+                            const beamAngle = ares.laserAngle + (i * Math.PI / 3) + Math.PI / 2;
+                            const dx = playerObj.x - ares.x;
+                            const dy = playerObj.y - ares.y;
+                            const dist = Math.sqrt(dx*dx + dy*dy);
+                            const angleToPlayer = Math.atan2(dy, dx);
+                            
+                            let diff = Math.abs(angleToPlayer - beamAngle);
+                            while (diff > Math.PI) diff -= Math.PI * 2;
+                            while (diff < -Math.PI) diff += Math.PI * 2;
+                            diff = Math.abs(diff);
+                            
+                            if (dist * Math.sin(diff) < 20 && Math.cos(diff) > 0) {
+                                 handleHit();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Draw Bosses
+            bosses.forEach(boss => {
+                if (boss.state === 'idle') return;
+
+                ctx.save();
+                ctx.translate(boss.x, boss.y);
+                
+                if (boss.type === 'artemis' || boss.type === 'apollo') {
+                    const angle = Math.atan2(playerObj.y - boss.y, playerObj.x - boss.x);
+                    ctx.rotate(angle);
+                } else if (boss.type === 'thanatos') {
+                    const angle = Math.atan2(boss.dashVector.vy, boss.dashVector.vx);
+                    ctx.rotate(angle);
+                }
+
+                const img = bossImages[boss.type];
+                if (img && img.complete) {
+                    ctx.drawImage(img, -boss.width/2, -boss.height/2, boss.width, boss.height);
+                } else {
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 30, 0, Math.PI * 2);
+                    ctx.fillStyle = boss.type === 'ares' ? 'red' : (boss.type === 'artemis' ? 'orange' : (boss.type === 'apollo' ? 'green' : 'blue'));
+                    ctx.fill();
+                }
+                ctx.restore();
+            });
+
+            // Draw Projectiles
+            projectiles.forEach(p => {
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fillStyle = p.color;
+                ctx.fill();
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = p.color;
+            });
+
+            // Draw Player
+            ctx.beginPath();
+            ctx.arc(playerObj.x, playerObj.y, playerObj.size, 0, Math.PI * 2);
+            ctx.fillStyle = playerObj.isInvulnerable ? 'rgba(255, 255, 255, 0.5)' : '#FFFFFF';
+            ctx.fill();
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = '#FFFFFF';
+
+            // Draw Parry Shield
+            if (playerObj.isParrying) {
+                ctx.beginPath();
+                ctx.arc(playerObj.x, playerObj.y, playerObj.size + 15, 0, Math.PI * 2);
+                ctx.strokeStyle = '#00FFFF';
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                ctx.fillStyle = 'rgba(0, 255, 255, 0.3)';
+                ctx.fill();
+            }
+        }
+
+        function formatTime(seconds) {
+            const m = Math.floor(seconds / 60);
+            const s = Math.floor(seconds % 60);
+            return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+        }
+
+        function handleHit() {
+            if (playerObj.isInvulnerable) return;
+            if (playerObj.isParrying) {
+                return;
+            }
+            battlePaused = true;
+            showQuestion();
+        }
+
+        let questionTimerInterval;
+
+        function showQuestion() {
+            const modal = document.getElementById('question-modal');
+            const qText = document.getElementById('question-text');
+            const ansContainer = document.getElementById('answers-container');
+            const mistakesEl = document.getElementById('mistakes-count');
+            const timerEl = document.getElementById('question-timer');
+
+            const qIndex = Math.floor(Math.random() * questions.length);
+            const q = questions[qIndex];
+
+            qText.textContent = q.q;
+            mistakesEl.textContent = mistakes;
+            ansContainer.innerHTML = '';
+
+            q.a.forEach((ans, i) => {
+                const btn = document.createElement('button');
+                btn.className = "p-4 border border-[#FF0000] text-[#FF0000] hover:bg-[#FF0000] hover:text-black transition-all duration-300 uppercase font-bold text-left";
+                btn.textContent = ans;
+                btn.onclick = () => checkAnswer(i === q.correct);
+                ansContainer.appendChild(btn);
+            });
+
+            modal.classList.remove('hidden');
+
+            let timeLeft = 10;
+            if (timerEl) timerEl.textContent = timeLeft;
+            
+            if (questionTimerInterval) clearInterval(questionTimerInterval);
+            questionTimerInterval = setInterval(() => {
+                timeLeft--;
+                if (timerEl) timerEl.textContent = timeLeft;
+                if (timeLeft <= 0) {
+                    clearInterval(questionTimerInterval);
+                    checkAnswer(false);
+                }
+            }, 1000);
+        }
+
+        function checkAnswer(isCorrect) {
+            if (questionTimerInterval) clearInterval(questionTimerInterval);
+
+            const modal = document.getElementById('question-modal');
+            modal.classList.add('hidden');
+
+            if (isCorrect) {
+                battlePaused = false;
+                lastTime = performance.now();
+                playerObj.isInvulnerable = true;
+                setTimeout(() => { playerObj.isInvulnerable = false; }, 1500);
+            } else {
+                mistakes++;
+                if (mistakes >= 4) {
+                    gameOver(false);
+                } else {
+                    battlePaused = false;
+                    lastTime = performance.now();
+                    playerObj.isInvulnerable = true;
+                    setTimeout(() => { playerObj.isInvulnerable = false; }, 1500);
+                }
+            }
+        }
+
+        function victory() {
+            battleActive = false;
+            stopMusic();
+            
+            document.getElementById('black-screen').classList.remove('opacity-0');
+            
+            setTimeout(() => {
+                currentView = 'victorySequence';
+                victoryStep = 0;
+                updateVictoryDialog();
+            }, 2000);
+        }
+
+        function updateVictoryDialog() {
+            const dialog = document.getElementById('draedon-dialog');
+            dialog.classList.remove('opacity-0', 'translate-y-20');
+            const dialogContent = dialog.firstElementChild;
+            dialogContent.classList.add('pointer-events-auto');
+            dialogContent.classList.remove('pointer-events-none');
+
+            switch (victoryStep) {
+                case 0:
+                    showDialog("Поздравляю! Ты справился!", true);
+                    break;
+                case 1:
+                    showDialog("Это означает, что ты неплох в данной сфере.", true);
+                    break;
+                case 2:
+                    showDialog("Оставь свой отзыв для дальнейшего эффективного сотрудничества.", false, 2000, () => {
+                        hideDialog();
+                        showVictoryOptions();
+                    });
+                    break;
+            }
+        }
+
+        function nextVictoryDialog() {
+            victoryStep++;
+            updateVictoryDialog();
+        }
+
+        function showVictoryOptions() {
+            const container = document.getElementById('victory-options-container');
+            document.getElementById('stat-attempts').textContent = attempts;
+            document.getElementById('stat-mistakes').textContent = `${mistakes}/4`;
+            container.classList.remove('hidden');
+        }
+
+        function openSheet() {
+            window.open('https://docs.google.com/spreadsheets/d/16gIj2QR6aJ_ff32T-G_N6c_-OtYXreDGainUxzgj9vI/edit?usp=sharing', '_blank');
+        }
+
+        function gameOver(isVictory) {
+            battleActive = false;
+            const screen = document.getElementById('game-over-screen');
+            const title = document.getElementById('game-over-title');
+            const desc = document.getElementById('game-over-desc');
+            const btn = screen.querySelector('button');
+
+            if (isVictory) {
+                victory();
+            } else {
+                title.textContent = "БИТВА ПРОИГРАНА";
+                title.className = "text-[#FF0000] text-6xl font-bold mb-8 uppercase tracking-[0.5em] animate-pulse text-center";
+                desc.textContent = "Критические повреждения системы. Требуется перезагрузка.";
+                btn.classList.remove('hidden');
+                screen.classList.remove('hidden');
+            }
+        }
+
+        function retryBattle() {
+            attempts++;
+            document.getElementById('game-over-screen').classList.add('hidden');
+            document.getElementById('victory-options-container').classList.add('hidden');
+            document.getElementById('black-screen').classList.add('opacity-0');
+            startBattle();
+        }
+
+        // --- Dialog Logic ---
+        function showDialog(message, showButtons = false, autoCloseDelay = 0, onAutoClose = null) {
+            const dialog = document.getElementById('draedon-dialog');
+            const textEl = document.getElementById('dialog-text');
+            const buttonsEl = document.getElementById('dialog-buttons');
+
+            if (dialogCloseTimeout) {
+                clearTimeout(dialogCloseTimeout);
+                dialogCloseTimeout = null;
+            }
+
+            const dialogContent = dialog.firstElementChild;
+            dialogContent.classList.add('pointer-events-auto');
+            dialogContent.classList.remove('pointer-events-none');
+
+            textEl.textContent = '';
+            buttonsEl.innerHTML = '';
+            buttonsEl.classList.add('opacity-0');
+
+            dialog.classList.remove('opacity-0', 'translate-y-20');
+
+            if (typingInterval) clearInterval(typingInterval);
+            let i = 0;
+            typingInterval = setInterval(() => {
+                if (i < message.length) {
+                    textEl.textContent += message.charAt(i);
+                    i++;
+                } else {
+                    clearInterval(typingInterval);
+                    if (showButtons) {
+                        renderButtons();
+                        buttonsEl.classList.remove('opacity-0');
+                    }
+                    if (autoCloseDelay > 0) {
+                        dialogCloseTimeout = setTimeout(() => {
+                            if (onAutoClose) onAutoClose();
+                        }, autoCloseDelay);
+                    }
+                }
+            }, 50);
+        }
+
+        function hideDialog() {
+            const dialog = document.getElementById('draedon-dialog');
+            dialog.classList.add('opacity-0', 'translate-y-20');
+            const dialogContent = dialog.firstElementChild;
+            dialogContent.classList.remove('pointer-events-auto');
+            dialogContent.classList.add('pointer-events-none');
+        }
+
+        function renderButtons() {
+            const container = document.getElementById('dialog-buttons');
+            container.innerHTML = '';
+
+            const btnClass = "w-full sm:w-auto px-6 py-3 bg-[#002222] border border-[#00FFFF] text-[#00FFFF] hover:bg-[#00FFFF] hover:text-black transition-all duration-300 uppercase tracking-wider text-sm font-bold shadow-[0_0_10px_rgba(0,255,255,0.2)] hover:shadow-[0_0_20px_rgba(0,255,255,0.6)]";
+
+            if (currentView === 'intro') {
+                container.innerHTML = `
+                        <button onclick="nextDialog()" class="${btnClass}">Далее</button>
+                    `;
+            } else if (currentView === 'victorySequence') {
+                container.innerHTML = `
+                        <button onclick="nextVictoryDialog()" class="${btnClass}">Далее</button>
+                    `;
+            }
+        }
+
+        // --- YouTube API ---
+        var tag = document.createElement('script');
+        tag.src = "https://www.youtube.com/iframe_api";
+        var firstScriptTag = document.getElementsByTagName('script')[0];
+        firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+
+        var player;
+        function onYouTubeIframeAPIReady() {
+            player = new YT.Player('player', {
+                height: '1',
+                width: '1',
+                videoId: 'hd57h5QS6ag',
+                playerVars: {
+                    'autoplay': 0,
+                    'loop': 1,
+                    'playlist': 'hd57h5QS6ag',
+                    'controls': 0,
+                    'showinfo': 0,
+                    'modestbranding': 1
+                },
+                events: {
+                    'onReady': onPlayerReady,
+                    'onStateChange': onPlayerStateChange,
+                    'onError': onPlayerError
+                }
+            });
+        }
+        function onPlayerReady(event) {
+            event.target.setVolume(50);
+            if (shouldPlayMusic) {
+                event.target.playVideo();
+            }
+        }
+        function onPlayerStateChange(event) {
+            if (event.data === YT.PlayerState.ENDED) {
+                player.playVideo();
+            }
+        }
+        function onPlayerError(event) {
+            console.error("YouTube Player Error:", event.data);
+        }
+    </script>
+</body>
+</html>
